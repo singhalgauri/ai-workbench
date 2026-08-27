@@ -1,0 +1,10 @@
+Inspection Report - Unit 4 Heat Exchanger
+
+Date of Inspection: 15 March 2026
+Inspector: R. Sharma
+
+Findings:
+Corrosion observed on the shell side inlet nozzle. Thickness measured at 4.2mm against a minimum required thickness of 5.0mm. Tube bundle shows minor fouling but within acceptable limits. No leaks detected during hydrostatic test at 1.5 times operating pressure.
+
+Recommendation:
+Nozzle requires repair or replacement before next operating cycle. Re-inspection recommended within 3 months. Unit may continue operation under reduced pressure until repair is completed.
