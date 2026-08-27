@@ -20,7 +20,6 @@ STEP_MODEL_MAP: Dict[str, str] = {
     "coding_agent": os.getenv("CODING_MODEL", "qwen2.5-coder:7b"),
     "code_review_agent": os.getenv("CODING_MODEL", "qwen2.5-coder:7b"),
     "doc_write": os.getenv("ROUTER_MODEL", "llama3.1:8b"),
-}
 DEFAULT_MODEL = ROUTER_MODEL
 
 
