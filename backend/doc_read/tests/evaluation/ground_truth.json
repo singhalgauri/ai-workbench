@@ -1,0 +1,23 @@
+[
+  {
+    "filename": "samples/invoice_scan_page1.png",
+    "description": "Scanned invoice page — header section",
+    "page": 1,
+    "expected_text": "INVOICE\nDate: 01/01/2025\nInvoice No: INV-0042\nBill To: Acme Corporation\n123 Industrial Road\nNew Delhi 110001",
+    "notes": "Clear black-on-white scan at ~200 DPI. Expected CER < 0.03."
+  },
+  {
+    "filename": "samples/report_scan_page1.png",
+    "description": "Scanned technical report — body paragraph",
+    "page": 1,
+    "expected_text": "The inspection was carried out on 15 March 2024. All structural components were found to be within acceptable tolerance limits. No critical defects were identified during the visual examination.",
+    "notes": "Slightly skewed scan. Expected CER < 0.05."
+  },
+  {
+    "filename": "samples/form_scan_page1.png",
+    "description": "Scanned form with printed fields",
+    "page": 1,
+    "expected_text": "Name: John Smith\nDepartment: Engineering\nDate of Joining: 10/06/2019\nEmployee ID: EMP-7821",
+    "notes": "Clean form scan. Expected CER < 0.02."
+  }
+]

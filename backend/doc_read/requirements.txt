@@ -1,0 +1,36 @@
+# doc_read module requirements
+# ============================================================
+# All processing is local — no external API calls at runtime.
+# Models are downloaded once during setup and cached locally.
+# ============================================================
+
+# --- Core document parsing ---
+docling>=2.0.0
+docling-core>=2.0.0
+
+# --- OCR ---
+paddleocr>=2.8.0
+# CPU build (no CUDA required); swap for paddlepaddle-gpu for GPU support:
+paddlepaddle>=2.6.0
+
+# --- PDF rasterization (standalone OCR path only) ---
+pymupdf>=1.24.0
+
+# --- Image handling ---
+pillow>=10.0.0
+numpy>=1.24.0
+
+# --- File type detection ---
+# On Windows, python-magic-bin bundles the required libmagic DLL.
+python-magic>=0.4.27
+python-magic-bin>=0.4.14; sys_platform == "win32"
+
+# --- Schema validation ---
+pydantic>=2.0.0
+
+# --- Testing ---
+pytest>=7.0.0
+pytest-mock>=3.0.0
+
+# --- Evaluation (CER/WER) ---
+rapidfuzz>=3.0.0
