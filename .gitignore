@@ -9,3 +9,4 @@ models/
 *.gguf
 *.safetensors
 .DS_Store
+qdrant_storage

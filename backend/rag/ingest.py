@@ -121,7 +121,8 @@ def main():
     vector_size = model.get_sentence_embedding_dimension()
     ensure_collection(client, vector_size)
 
-    ingest_folder("sample_docs", "manual_upload", model, client)
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    ingest_folder(os.path.join(script_dir, "sample_docs"), "manual_upload", model, client)
 
     doc_read_output = "../doc_read/output"
     if os.path.exists(doc_read_output):

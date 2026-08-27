@@ -14,9 +14,7 @@ try:
 except ImportError:
     pass
 
-# ── LangSmith tracing ─────────────────────────────────────────────────────────
-# Set LANGSMITH_API_KEY (and optionally LANGSMITH_PROJECT) in your .env file.
-# If the key is present, tracing is enabled automatically via LangChain's env vars.
+
 _ls_key = os.getenv("LANGSMITH_API_KEY") or os.getenv("LANGCHAIN_API_KEY", "")
 if _ls_key:
     os.environ.setdefault("LANGCHAIN_TRACING_V2", "true")
