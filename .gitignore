@@ -9,3 +9,10 @@ models/
 *.gguf
 *.safetensors
 .DS_Store
+
+# Temporary agent workspaces and generated deliverables
+.git_worktrees/
+exports/
+backend/exports/
+test_exports/
+backend/test_exports/
