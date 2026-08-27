@@ -5,6 +5,12 @@ from typing import Optional, List, Dict
 from langchain_ollama import ChatOllama
 from langchain_core.messages import HumanMessage, SystemMessage
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
 ROUTER_MODEL = os.getenv("ROUTER_MODEL", "llama3.1:8b")
 router_llm = ChatOllama(model=ROUTER_MODEL, temperature=0)
 
@@ -21,8 +27,9 @@ def build_step_models(plan: List[str]) -> Dict[str, str]:
     return {step: get_model_for_step(step) for step in plan}
 
 # --- LEVEL 1: REGEX DETERMINISTIC PARSER (<1ms) ---
-def level_1_regex_planner(prompt: str, has_file: bool) -> Optional[List[str]]:
+def level_1_regex_planner(prompt: str, file_path: Optional[str] = None) -> Optional[List[str]]:
     text = (prompt or "").strip().lower()
+    has_file = bool(file_path and file_path.strip())
 
     # Reject obvious gibberish or empty prompts
     if not text or len(text) < 3 or re.fullmatch(r"[^a-zA-Z0-9\s]+", text):
@@ -30,25 +37,24 @@ def level_1_regex_planner(prompt: str, has_file: bool) -> Optional[List[str]]:
     if re.fullmatch(r"(.)\1{3,}", text) or text in ["asdf", "asdfg", "asdfgh", "qwerty", "zxcv"]:
         return []
 
-    plan: List[str] = []
-    
-    # 1. Check document ingestion requirement
-    if has_file or re.search(r"\b(read|parse|extract|scan|image|pdf|drawing|blueprint|ocr|vision)\b", text):
-        plan.append("doc_read")
+    is_coding = bool(re.search(r"\b(code|script|python|program|function|class|algorithm|implement|generate\s+code|bfs|dfs|bsf|calculate|math|compute)\b", text))
+    is_doc = bool(re.search(r"\b(read|parse|extract|scan|image|pdf|drawing|blueprint|ocr|vision|inspection|sop)\b", text))
+    is_writing = bool(re.search(r"\b(report|write|summary|document|note|dossier|draft|approval|export|essay)\b", text))
 
-    # 2. Check math / coding verification
-    if re.search(r"\b(calculate|verify|math|safety factor|formula|compute|code|script)\b", text):
-        plan.append("coding_agent")
+    # If the primary request is coding / programming
+    if is_coding and not is_doc:
+        print("--> [Planner Tier 1] Plan resolved: coding task -> ['coding_agent']")
+        return ["coding_agent"]
 
-    # 3. Check report/writing requirement
-    if re.search(r"\b(report|write|summary|document|note|dossier|draft|approval|export|essay)\b", text):
-        if "doc_read" not in plan:
-            plan.append("doc_write")
+    # If the primary request is document inspection / reading
+    if is_doc or (has_file and not is_coding):
+        print("--> [Planner Tier 1] Plan resolved: document task -> ['doc_read']")
+        return ["doc_read"]
 
-    # If Regex identified multiple structured steps or explicit doc_write
-    if len(plan) >= 2 or (len(plan) == 1 and plan[0] == "doc_write"):
-        print("--> [Planner Tier 1] Plan resolved via Regex pattern matching.")
-        return plan
+    # If the request is purely writing a report/document without reading
+    if is_writing and not is_coding:
+        print("--> [Planner Tier 1] Plan resolved: document writing -> ['doc_write']")
+        return ["doc_write"]
 
     return None
 
@@ -69,7 +75,7 @@ def generate_execution_plan(user_prompt: str, file_path: Optional[str] = None) -
     has_file = bool(file_path and file_path.strip())
 
     # Level 1 Check
-    quick_plan = level_1_regex_planner(user_prompt, has_file)
+    quick_plan = level_1_regex_planner(user_prompt, file_path)
     if quick_plan is not None:
         return quick_plan
 

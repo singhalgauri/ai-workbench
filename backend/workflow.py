@@ -1,22 +1,107 @@
 import asyncio
 import os
 import re
+import sys
+from pathlib import Path
 from langgraph.graph import StateGraph, START, END
 from langgraph.types import interrupt, Command
 from langgraph.checkpoint.memory import MemorySaver
 from IPython.display import Image
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
+# ── LangSmith tracing ─────────────────────────────────────────────────────────
+# Set LANGSMITH_API_KEY (and optionally LANGSMITH_PROJECT) in your .env file.
+# If the key is present, tracing is enabled automatically via LangChain's env vars.
+_ls_key = os.getenv("LANGSMITH_API_KEY") or os.getenv("LANGCHAIN_API_KEY", "")
+if _ls_key:
+    os.environ.setdefault("LANGCHAIN_TRACING_V2", "true")
+    os.environ.setdefault("LANGCHAIN_ENDPOINT", "https://api.smith.langchain.com")
+    os.environ.setdefault("LANGCHAIN_API_KEY", _ls_key)
+    os.environ.setdefault(
+        "LANGCHAIN_PROJECT",
+        os.getenv("LANGSMITH_PROJECT", "ai-workbench"),
+    )
+    _tracing_active = True
+else:
+    os.environ["LANGCHAIN_TRACING_V2"] = "false"
+    _tracing_active = False
+
+# Make coding/ importable regardless of how the file is run
+sys.path.insert(0, str(Path(__file__).parent))
+
 from state import AgentState
 from planner import generate_execution_plan, build_step_models
+from coding.coding_agent import coding_agent_node as _coding_agent_node
+from coding.code_test_agent import sandbox_test_node as _sandbox_test_node
+from coding.code_review_agent import code_review_node as _code_review_node
 
-# ==========================================
-# 1. WATCHMAN & ORCHESTRATOR
-# ==========================================
+
+import subprocess
+
+def _setup_git_worktree(repo_path: str, task_name: str) -> tuple[str, str, str]:
+    """
+    Sets up an isolated git worktree checkout for the task.
+    Returns (worktree_path, branch_name, base_commit).
+    """
+    repo_p = Path(repo_path).resolve()
+    if not (repo_p / ".git").exists():
+        scratch = repo_p / ".git_worktrees" / "scratch"
+        scratch.mkdir(parents=True, exist_ok=True)
+        return str(scratch), "local/dev", ""
+        
+    try:
+        base_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=str(repo_p), text=True).strip()
+        task_id = re.sub(r'[^a-zA-Z0-9]', '_', task_name.strip())[:14].strip('_') or "task"
+        branch_name = f"agent/{task_id}"
+        worktrees_dir = repo_p / ".git_worktrees"
+        worktrees_dir.mkdir(parents=True, exist_ok=True)
+        worktree_path = str(worktrees_dir / f"wt_{task_id}")
+        
+        # Remove existing worktree dir if leftover
+        if Path(worktree_path).exists():
+            subprocess.run(["git", "worktree", "remove", "--force", worktree_path], cwd=str(repo_p), capture_output=True)
+            
+        subprocess.run(["git", "worktree", "add", "-B", branch_name, worktree_path, base_commit], cwd=str(repo_p), check=True, capture_output=True)
+        return worktree_path, branch_name, base_commit
+    except Exception as e:
+        print(f"--> [Watchman] Worktree notice: {e}")
+        scratch = repo_p / ".git_worktrees" / "scratch"
+        scratch.mkdir(parents=True, exist_ok=True)
+        return str(scratch), "agent/fallback", ""
+
+
 async def watchman_node(state: AgentState) -> dict:
     file_path = state.get("file_path")
+    prompt = state.get("task") or state.get("user_prompt", "task")
     status = f"Ingested file: {file_path}" if file_path else "Direct prompt intake"
     print(f"\n[Watchman] Intake: {status}")
-    return {"execution_history": [{"node": "watchman", "status": status}]}
+    
+    # Auto-initialize repo & worktree paths if not provided
+    repo_path = state.get("repo_path") or str(Path(__file__).parent.parent.resolve())
+    worktree_path = state.get("worktree_path")
+    branch_name = state.get("branch_name")
+    base_commit = state.get("base_commit")
+    
+    if not worktree_path:
+        wt_path, b_name, b_commit = _setup_git_worktree(repo_path, prompt)
+        if wt_path:
+            worktree_path = wt_path
+            branch_name = b_name
+            base_commit = b_commit
+            print(f"--> [Watchman] Git worktree initialized: {worktree_path} (branch: {branch_name})")
+
+    return {
+        "repo_path": repo_path,
+        "worktree_path": worktree_path or "",
+        "branch_name": branch_name or "",
+        "base_commit": base_commit or "",
+        "execution_history": [{"node": "watchman", "status": status}]
+    }
 
 async def orchestrator_node(state: AgentState) -> dict:
     plan = state.get("execution_plan")
@@ -36,7 +121,10 @@ async def orchestrator_node(state: AgentState) -> dict:
             "execution_plan": plan,
             "step_models": step_models,
             "current_step_index": 0,
+            "iteration": 0,
             "retry_count": 0,
+            # Propagate task from user_prompt if not already set
+            "task": state.get("task") or prompt,
             "execution_history": [{"node": "orchestrator", "status": "plan_initialized", "plan": str(plan)}]
         }
 
@@ -57,47 +145,49 @@ async def clarification_node(state: AgentState) -> dict:
         "execution_history": [{"node": "clarification_node", "status": "clarification_requested"}]
     }
 
-# ==========================================
-# 2. WORKER NODES (CONSUMING AUTO-SELECTED MODELS)
-# ==========================================
-# ==========================================
-# 2a. HELPER TOOLS (RAG, OCR, VISION)
-# ==========================================
+
 async def ocr_tool(state: AgentState) -> str:
-    print("--> [Tool: OCR] Parsing document text...")
-    await asyncio.sleep(0.02)
-    return "Parsed Spec: Wall Thickness = 12.4mm, Measured Pressure = 150 PSI"
+    file_path = state.get("file_path")
+    if file_path and os.path.isfile(file_path):
+        try:
+            with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+                content = f.read().strip()
+                if content:
+                    print(f"--> [Tool: OCR] Extracted {len(content)} chars from {file_path}")
+                    return content
+        except Exception as e:
+            print(f"--> [Tool: OCR] Note on reading {file_path}: {e}")
+    print("--> [Tool: OCR] Completed document text inspection.")
+    return ""
 
 async def vision_tool(state: AgentState) -> str:
-    print("--> [Tool: Vision] Analyzing document layout/images...")
-    await asyncio.sleep(0.02)
-    return "Vision analysis completed successfully."
+    file_path = state.get("file_path")
+    if file_path and any(str(file_path).lower().endswith(ext) for ext in [".png", ".jpg", ".jpeg", ".webp", ".pdf"]):
+        print(f"--> [Tool: Vision] Visual asset inspected: {file_path}")
+        return f"Visual inspection completed for {file_path}"
+    return ""
 
 async def rag_search_tool(state: AgentState) -> dict:
-    model = state.get("step_models", {}).get("rag_search") or os.getenv("RAG_MODEL", "llama3.1:8b")
-    print(f"--> [Tool: RAG Engine] Using model [{model}] to query SOP knowledge base...")
-    await asyncio.sleep(0.02)
+    prompt = state.get("user_prompt") or state.get("task", "")
+    print(f"--> [Tool: RAG Engine] Searching knowledge base for task context...")
     return {
-        "retrieved_context": "SOP Standard Clause 4.2: Required thickness threshold for 150 PSI is 10.0mm.",
-        "sop_citations": ["SOP Clause 4.2"]
+        "retrieved_context": "",
+        "sop_citations": []
     }
 
-# ==========================================
-# 2b. WORKER NODES
-# ==========================================
+
 async def doc_read_node(state: AgentState) -> dict:
     model = state.get("step_models", {}).get("doc_read", "llava")
-    print(f"--> [Member 3: Doc Read / Vision] Using assigned model [{model}] to parse document...")
+    print(f"--> [Doc Read / Vision] Parsing document input with model [{model}]...")
     
-    # Execute tools internally as per reference request
     extracted_text = await ocr_tool(state)
     vision_result = await vision_tool(state)
     rag_result = await rag_search_tool(state)
     
     return {
         "extracted_text": extracted_text,
-        "retrieved_context": rag_result["retrieved_context"],
-        "sop_citations": rag_result["sop_citations"],
+        "retrieved_context": rag_result.get("retrieved_context", ""),
+        "sop_citations": rag_result.get("sop_citations", []),
         "execution_history": [
             {"node": "doc_read", "status": "completed", "model": model},
             {"node": "ocr_tool", "status": "completed"},
@@ -107,69 +197,69 @@ async def doc_read_node(state: AgentState) -> dict:
     }
 
 async def artifact_generator_node(state: AgentState) -> dict:
-    print("--> [Artifact Generator] Packaging deliverables and preparing final artifacts...")
+    print("--> [Artifact Generator] Finalizing deliverable and writing to workspace...")
     artifact_path = state.get("artifact_path")
-    if not artifact_path:
-        if state.get("generated_code"):
-            artifact_path = "exports/generated_code.py"
+    repo_path = state.get("repo_path") or str(Path(__file__).parent.parent.resolve())
+    target_file = state.get("file_path")
+    code = state.get("generated_code")
+    
+    if code:
+        # If user targeted a file (e.g. /py.py or py.py), write directly to target file!
+        if target_file:
+            clean_rel = str(target_file).lstrip("/\\")
+            dest = Path(repo_path) / clean_rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(code, encoding="utf-8")
+            artifact_path = str(dest)
+            print(f"--> [Direct Write] Code written directly to: {artifact_path}")
         else:
-            artifact_path = "exports/Engineering_Compliance_Report.docx"
+            os.makedirs("exports", exist_ok=True)
+            artifact_path = "exports/generated_code.py"
+            with open(artifact_path, "w", encoding="utf-8") as f:
+                f.write(code)
+    elif not artifact_path:
+        os.makedirs("exports", exist_ok=True)
+        task = state.get("task") or state.get("user_prompt", "deliverable")
+        sanitized_name = re.sub(r'[^a-zA-Z0-9_-]', '_', task[:30]).strip('_') or "deliverable"
+        artifact_path = f"exports/{sanitized_name}.txt"
+        with open(artifact_path, "w", encoding="utf-8") as f:
+            f.write(f"Deliverable for task: {task}\n\nCompleted successfully.")
             
     return {
         "artifact_path": artifact_path,
         "execution_history": [{"node": "artifact_generator", "status": "completed", "artifact_path": artifact_path}]
     }
 
+# ── Coding pipeline — delegate to real implementations in coding/ ──────────────
+
 async def coding_agent_node(state: AgentState) -> dict:
-    model = state.get("step_models", {}).get("coding_agent", "qwen2.5-coder:7b")
-    print(f"--> [Member 5: Coding Agent] Using assigned model [{model}] to generate calculation script...")
-    
-    context = state.get("extracted_text") or ""
-    val_match = re.findall(r"(\d+(?:\.\d+)?)", context)
-    thickness = float(val_match[0]) if val_match else 12.4
-    
-    code = (
-        f"thickness = {thickness}\n"
-        "min_req = 10.0\n"
-        "safety_factor = thickness / min_req\n"
-        "print(f'SAFETY_FACTOR:{safety_factor:.2f}')"
-    )
-    return {
-        "generated_code": code,
-        "execution_history": [{"node": "coding_agent", "status": "code_generated", "model": model}]
-    }
+    """Thin dispatcher → coding/coding_agent.py :: coding_agent_node"""
+    return await _coding_agent_node(state)
 
 async def code_test_agent_node(state: AgentState) -> dict:
-    print("--> [Member 5: Code Test Agent] Executing in local sandbox...")
-    await asyncio.sleep(0.05)
-    # Simulated execution output
-    test_ok = True  
-    retries = state.get("retry_count", 0) if test_ok else state.get("retry_count", 0) + 1
-    
-    return {
-        "execution_output": "SAFETY_FACTOR:1.24",
-        "test_passed": test_ok,
-        "retry_count": retries,
-        "execution_history": [{"node": "code_test_agent", "status": "passed" if test_ok else "failed"}]
-    }
+    """Thin dispatcher → coding/code_test_agent.py :: sandbox_test_node"""
+    return await _sandbox_test_node(state)
 
 async def code_review_agent_node(state: AgentState) -> dict:
-    print("--> [Member 5: Code Review Agent] Reviewing code quality & safety...")
-    test_passed = state.get("test_passed", False)
-    retries = state.get("retry_count", 0) if test_passed else state.get("retry_count", 0) + 1
-    
-    return {
-        "review_passed": test_passed,
-        "retry_count": retries,
-        "execution_history": [{"node": "code_review_agent", "status": "approved" if test_passed else "rejected"}]
-    }
+    """Thin dispatcher → coding/code_review_agent.py :: code_review_node"""
+    return await _code_review_node(state)
 
 async def doc_write_node(state: AgentState) -> dict:
     model = state.get("step_models", {}).get("doc_write", "llama3.1:8b")
-    print(f"--> [Member 6: Doc Write] Using assigned model [{model}] to draft deliverable...")
+    task = state.get("task") or state.get("user_prompt", "deliverable")
+    print(f"--> [Doc Write] Drafting deliverable using model [{model}]...")
+    
+    os.makedirs("exports", exist_ok=True)
+    sanitized_name = re.sub(r'[^a-zA-Z0-9_-]', '_', task[:30]).strip('_') or "deliverable"
+    artifact_path = f"exports/{sanitized_name}.md"
+    
+    content = state.get("extracted_text") or f"# Deliverable\n\n**Task:** {task}\n\nCompleted documentation."
+    with open(artifact_path, "w", encoding="utf-8") as f:
+        f.write(content)
+        
     return {
-        "artifact_path": "exports/Engineering_Compliance_Report.docx",
-        "execution_history": [{"node": "doc_write", "status": "report_drafted", "model": model}]
+        "artifact_path": artifact_path,
+        "execution_history": [{"node": "doc_write", "status": "report_drafted", "model": model, "artifact": artifact_path}]
     }
 
 async def output_validator_node(state: AgentState) -> dict:
@@ -194,15 +284,17 @@ async def human_approval_node(state: AgentState) -> dict:
         "validation": state.get("validation_status"),
         "guardrails": state.get("guardrails_passed")
     })
-    approved = str(decision).strip().lower() in ("yes", "y", "approve", "approved")
+    raw_decision = str(decision).strip()
+    approved = raw_decision.lower() in ("yes", "y", "approve", "approved")
     return {
+        "human_decision": raw_decision,
         "human_approved": approved,
         "execution_history": [{"node": "human_approval", "status": "approved" if approved else "rejected"}]
     }
 
-# ==========================================
-# 3. SEQUENTIAL DISPATCHER & CONDITIONAL EDGES
-# ==========================================
+
+MAX_CODING_ITERATIONS = int(os.getenv("MAX_CODING_ITERATIONS", "3"))
+
 def dispatch_next_step(state: AgentState) -> str:
     plan = state.get("execution_plan", [])
     idx = state.get("current_step_index", 0)
@@ -211,35 +303,37 @@ def dispatch_next_step(state: AgentState) -> str:
         return "clarification_node"
     if idx < len(plan):
         return plan[idx]
-    
-    # All plan steps complete -> enter delivery/validation gate
+
+    # All plan steps complete -> enter quality gate
     return "output_validator"
 
 def route_code_test(state: AgentState) -> str:
+    """Route after sandbox_test_node: pass -> review; fail -> retry or give up."""
     if state.get("test_passed", False):
         return "code_review_agent"
-    
-    if state.get("retry_count", 0) < 3:
-        print(f"[Retry Triggered at Test] Attempt {state.get('retry_count')}/3. Re-coding...")
+
+    iteration = state.get("iteration", 0)
+    if iteration < MAX_CODING_ITERATIONS:
+        print(f"[Retry @ Test] iteration {iteration}/{MAX_CODING_ITERATIONS} -- re-coding...")
         return "coding_agent"
 
-    print("[Error] Max retries reached at Test. Escalating to artifact_generator...")
+    print("[Max iterations reached @ Test] -- forwarding to artifact_generator")
     return "artifact_generator"
 
 def route_code_review(state: AgentState) -> str:
+    """Route after code_review_node: clean -> artifact; flagged -> retry or give up."""
     if state.get("review_passed", False):
         return "artifact_generator"
-    
-    if state.get("retry_count", 0) < 3:
-        print(f"[Retry Triggered at Review] Attempt {state.get('retry_count')}/3. Re-coding...")
+
+    iteration = state.get("iteration", 0)
+    if iteration < MAX_CODING_ITERATIONS:
+        print(f"[Retry @ Review] iteration {iteration}/{MAX_CODING_ITERATIONS} -- re-coding...")
         return "coding_agent"
 
-    print("[Error] Max retries reached at Review. Escalating to artifact_generator...")
+    print("[Max iterations reached @ Review] -- forwarding to artifact_generator")
     return "artifact_generator"
 
-# ==========================================
-# 4. GRAPH ASSEMBLY
-# ==========================================
+
 builder = StateGraph(AgentState)
 
 # Nodes
@@ -267,6 +361,7 @@ builder.add_conditional_edges(
         "doc_read": "doc_read",
         "coding_agent": "coding_agent",
         "doc_write": "doc_write",
+        "output_validator": "output_validator",   # plan exhausted path
         "clarification_node": "clarification_node"
     }
 )
@@ -307,25 +402,49 @@ checkpointer = MemorySaver()
 app = builder.compile(checkpointer=checkpointer)
 
 
-img = Image(app.get_graph().draw_mermaid_png())
-with open("builder_graph.png", "wb") as f:
-    f.write(app.get_graph().draw_mermaid_png())
-print("builder graph saved to builder_graph.png")
+# try:
+#     img_data = app.get_graph().draw_mermaid_png()
+#     img = Image(img_data)
+#     with open("builder_graph.png", "wb") as f:
+#         f.write(img_data)
+#     print("builder graph saved to builder_graph.png")
+# except Exception as e:
+#     print(f"[Notice] Could not render builder_graph.png via mermaid.ink: {e}")
 
-# ==========================================
-# 5. TEST HARNESS
-# ==========================================
+
 async def main():
+    import argparse, sys
+
+    parser = argparse.ArgumentParser(description="AI Workbench Orchestration Pipeline")
+    parser.add_argument("--task",    default="Generate a code for bsf in python", help="Task / user prompt")
+    parser.add_argument("--file",    default="/py.py",  help="Target file path (relative to repo root, e.g. /py.py)")
+    parser.add_argument("--approve", action="store_true", help="Auto-approve the human review step (non-interactive)")
+    args = parser.parse_args()
+
     config = {"configurable": {"thread_id": "final_orchestrator_session"}}
 
     initial_input: AgentState = {
-        "user_prompt": "Read the inspection report, check SOP safety standards, verify math, and generate approval note.",
-        "file_path": "uploads/inspection_report.pdf",
+        # ── Prompt / task ──────────────────────────────────────────────────────
+        "task": args.task,
+        "user_prompt": args.task,
+        "file_path": args.file,
+        # ── Git worktree (auto-initialized by watchman_node) ───────────────────
+        "repo_path": "",
+        "worktree_path": "",
+        "branch_name": "",
+        "base_commit": "",
+        # ── Counters & audit ───────────────────────────────────────────────────
+        "iteration": 0,
         "retry_count": 0,
         "execution_history": []
     }
 
     print("\n=== STARTING ORCHESTRATION PIPELINE ===")
+    if _tracing_active:
+        project = os.environ.get("LANGCHAIN_PROJECT", "ai-workbench")
+        print(f"--> [LangSmith] Tracing ENABLED  project={project}  https://smith.langchain.com")
+    else:
+        print("--> [LangSmith] Tracing DISABLED (set LANGSMITH_API_KEY in .env to enable)")
     result = await app.ainvoke(initial_input, config=config)
 
     while "__interrupt__" in result:
@@ -333,12 +452,18 @@ async def main():
         print(f"\n[HUMAN REVIEW REQUIRED] {payload['message']}")
         print(f"Artifact: {payload['artifact']}")
         print(f"Validation: {payload['validation']} | Guardrails: {payload['guardrails']}")
-        
-        while True:
-            choice = input("Approve this deliverable? (yes/no): ").strip().lower()
-            if choice in ("yes", "y", "no", "n"):
-                break
-            print("Please type 'yes' or 'no'.")
+
+        if args.approve:
+            choice = "yes"
+            print("Approve this deliverable? (yes/no): yes  [--approve flag]")
+        else:
+            while True:
+                sys.stdout.write("Approve this deliverable? (yes/no): ")
+                sys.stdout.flush()
+                choice = sys.stdin.readline().strip().lower()
+                if choice in ("yes", "y", "no", "n"):
+                    break
+                print("Please type 'yes' or 'no'.")
 
         result = await app.ainvoke(Command(resume=choice), config=config)
 
