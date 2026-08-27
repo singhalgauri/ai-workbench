@@ -36,8 +36,15 @@ class AgentState(TypedDict, total=False):
     retry_count: int
 
     # ── Deliverables & Quality Gates ───────────────────────────────────────────
+    doc_format: Optional[str]          # "docx" | "pptx" | "pdf" | "md" | "txt"
+    doc_title: Optional[str]           # Title of document/presentation
+    doc_content: Optional[str]         # Full raw or markdown content
+    doc_sections: Optional[List[Dict]] # Structured sections/slides for multi-format rendering
     validation_status: str             # "passed" | "failed"
+    validation_findings: Optional[List[str]]  # Non-LLM deterministic validation logs/findings
     guardrails_passed: bool
+    guardrail_verdict: Optional[str]   # "passed" | "failed" | "warning"
+    guardrail_findings: Optional[List[str]]   # Findings from independent guardrail LLM
     artifact_path: Optional[str]
     human_decision: Optional[str]      # Raw human input at the approval gate
     human_approved: bool
