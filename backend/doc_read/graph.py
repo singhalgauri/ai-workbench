@@ -31,9 +31,14 @@ from .aggregator import aggregate
 
 # Existing shared utilities in the repo — see README for the expected
 # minimal interface if either of these doesn't exist yet.
-from backend.shared.audit_log import AuditLogger
-from backend.shared.model_router import resolve_client
-from backend.shared.storage import get_store, index_document
+try:
+    from shared.audit_log import AuditLogger
+    from shared.model_router import resolve_client
+    from shared.storage import get_store, index_document
+except ImportError:
+    from backend.shared.audit_log import AuditLogger
+    from backend.shared.model_router import resolve_client
+    from backend.shared.storage import get_store, index_document
 
 audit = AuditLogger(component="doc_read")
 store = get_store()

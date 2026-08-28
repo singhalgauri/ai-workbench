@@ -1,91 +1,58 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { ChangeEvent } from 'react'
-
-type Document = {
-  id: number
-  name: string
-  type: string
-  size: string
-  updated: string
-  owner: string
-}
-
-const initialDocuments: Document[] = [
-  {
-    id: 1,
-    name: 'Q4 Product Strategy.pdf',
-    type: 'PDF',
-    size: '2.4 MB',
-    updated: 'Today, 9:42 AM',
-    owner: 'AS',
-  },
-  {
-    id: 2,
-    name: 'Customer Research Synthesis.docx',
-    type: 'DOCX',
-    size: '846 KB',
-    updated: 'Yesterday',
-    owner: 'MC',
-  },
-  {
-    id: 3,
-    name: 'Engineering Roadmap 2025.xlsx',
-    type: 'XLSX',
-    size: '1.1 MB',
-    updated: 'Aug 23, 2025',
-    owner: 'JL',
-  },
-  {
-    id: 4,
-    name: 'Brand Guidelines.pdf',
-    type: 'PDF',
-    size: '5.8 MB',
-    updated: 'Aug 18, 2025',
-    owner: 'AS',
-  },
-  {
-    id: 5,
-    name: 'Launch Plan - Enterprise.md',
-    type: 'MD',
-    size: '24 KB',
-    updated: 'Aug 15, 2025',
-    owner: 'RK',
-  },
-]
+import { fetchDocuments, uploadDocument, type Document } from '../lib/api'
 
 function getFileType(fileName: string) {
   return fileName.split('.').pop()?.toUpperCase() ?? 'FILE'
 }
 
 export function Documents() {
-  const [documents, setDocuments] = useState(initialDocuments)
+  const [documents, setDocuments] = useState<Document[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
+  const [uploading, setUploading] = useState(false)
+
+  function loadDocuments() {
+    return fetchDocuments()
+      .then((data) => { setDocuments(data); setError(null) })
+      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load documents'))
+      .finally(() => setIsLoading(false))
+  }
+
+  useEffect(() => { void loadDocuments() }, [])
 
   const filteredDocuments = useMemo(() => {
     const query = search.trim().toLowerCase()
     if (!query) return documents
-
-    return documents.filter((document) =>
-      document.name.toLowerCase().includes(query),
-    )
+    return documents.filter((d) => d.name.toLowerCase().includes(query))
   }, [documents, search])
 
-  function handleUpload(event: ChangeEvent<HTMLInputElement>) {
+  async function handleUpload(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
     if (!file) return
-
-    setDocuments((currentDocuments) => [
-      {
-        id: Date.now(),
-        name: file.name,
-        type: getFileType(file.name),
-        size: `${Math.max(1, Math.round(file.size / 1024))} KB`,
-        updated: 'Just now',
-        owner: 'AS',
-      },
-      ...currentDocuments,
-    ])
-    event.target.value = ''
+    setUploading(true)
+    try {
+      const doc = await uploadDocument(file)
+      // Optimistically prepend
+      setDocuments((prev) => [
+        {
+          id: Date.now(),
+          name: doc.name,
+          type: getFileType(doc.name),
+          size: doc.size,
+          updated: 'Just now',
+          owner: 'You',
+          path: doc.path,
+        },
+        ...prev,
+      ])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Upload failed')
+    } finally {
+      setUploading(false)
+      event.target.value = ''
+    }
   }
 
   return (
@@ -98,12 +65,18 @@ export function Documents() {
             Organize and search the intelligence your team relies on.
           </p>
         </div>
-        <label className="upload-button">
+        <label className={`upload-button ${uploading ? 'disabled' : ''}`}>
           <span aria-hidden="true">↑</span>
-          Upload file
-          <input type="file" onChange={handleUpload} />
+          {uploading ? 'Uploading…' : 'Upload file'}
+          <input type="file" onChange={(e) => void handleUpload(e)} disabled={uploading} />
         </label>
       </div>
+
+      {error && (
+        <div className="mock-data-banner" role="alert">
+          {error}
+        </div>
+      )}
 
       <section className="documents-card" aria-label="Document library">
         <div className="documents-toolbar">
@@ -111,8 +84,8 @@ export function Documents() {
             <span aria-hidden="true">⌕</span>
             <input
               aria-label="Search documents"
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search documents..."
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search documents…"
               type="search"
               value={search}
             />
@@ -129,6 +102,11 @@ export function Documents() {
             <span>Owner</span>
             <span aria-hidden="true" />
           </div>
+
+          {isLoading && (
+            <div className="empty-documents">Loading documents…</div>
+          )}
+
           {filteredDocuments.map((document) => (
             <div className="document-row" key={document.id}>
               <div className="document-name">
@@ -142,16 +120,25 @@ export function Documents() {
               </div>
               <span className="document-meta">{document.updated}</span>
               <span className="document-owner">
-                <span className="mini-avatar">{document.owner}</span>
-                {document.owner === 'AS' ? 'Alex Smith' : 'Team member'}
+                <span className="mini-avatar">
+                  {document.owner.slice(0, 2).toUpperCase()}
+                </span>
+                {document.owner}
               </span>
-              <button className="document-menu" type="button" aria-label={`More options for ${document.name}`}>
+              <button
+                className="document-menu"
+                type="button"
+                aria-label={`More options for ${document.name}`}
+              >
                 •••
               </button>
             </div>
           ))}
-          {filteredDocuments.length === 0 && (
-            <div className="empty-documents">No documents match your search.</div>
+
+          {!isLoading && filteredDocuments.length === 0 && (
+            <div className="empty-documents">
+              {search ? 'No documents match your search.' : 'No documents uploaded yet. Drop a file to get started.'}
+            </div>
           )}
         </div>
       </section>

@@ -38,6 +38,17 @@ from coding.coding_agent import coding_agent_node as _coding_agent_node
 from coding.code_test_agent import sandbox_test_node as _sandbox_test_node
 from coding.code_review_agent import code_review_node as _code_review_node
 
+# ── Doc-read sub-graph (full pipeline: docling / paddleocr / VLM) ──────────────
+try:
+    from doc_read import doc_read_node as _full_doc_read_node
+    from doc_write.doc_write_agent import doc_write_node as _full_doc_write_node
+    _DOC_READ_AVAILABLE = True
+except ImportError as _e:
+    print(f"[workflow] Full doc_read sub-graph unavailable ({_e}) — falling back to stub")
+    _DOC_READ_AVAILABLE = False
+    _full_doc_read_node = None
+    _full_doc_write_node = None
+
 
 import subprocess
 
@@ -144,54 +155,82 @@ async def clarification_node(state: AgentState) -> dict:
     }
 
 
-async def ocr_tool(state: AgentState) -> str:
-    file_path = state.get("file_path")
+async def doc_read_node(state: AgentState) -> dict:
+    """
+    Doc-read node: uses the full sub-graph (docling/OCR/VLM) when available,
+    falls back to a simple text-extraction stub otherwise.
+    """
+    file_path = state.get("file_path") or ""
+    task_id = state.get("task_id") or re.sub(r"[^a-zA-Z0-9]", "_", (state.get("task") or "task")[:14])
+
+    if _DOC_READ_AVAILABLE and file_path and os.path.isfile(file_path):
+        print(f"--> [Doc Read] Running full sub-graph on {file_path}")
+        try:
+            from doc_read.state import DocReadState
+            doc_state: DocReadState = {
+                "task_id": task_id,
+                "user_query": state.get("task") or state.get("user_prompt", ""),
+                "file_paths": [file_path],
+                "index_to_kb": False,
+                "audit_trail": [],
+            }
+            result = _full_doc_read_node(doc_state)
+            parsed = result.get("parsed_content", "")
+            print(f"--> [Doc Read] Sub-graph completed. Content length: {len(parsed)} chars")
+            return {
+                "extracted_text": parsed,
+                "retrieved_context": "",
+                "sop_citations": [],
+                "execution_history": [
+                    {"node": "doc_read", "status": "completed", "category": str(result.get("document_category", "unknown"))},
+                    {"node": "ocr_tool", "status": "completed"},
+                    {"node": "vision_tool", "status": "completed"},
+                    {"node": "rag_tool", "status": "completed"},
+                ],
+            }
+        except Exception as exc:
+            print(f"--> [Doc Read] Sub-graph error ({exc}), falling back to stub")
+
+    # ── Extraction using doc_read / RAG extractors ─────────────────────────────
+    model = state.get("step_models", {}).get("doc_read", "llava")
+    print(f"--> [Doc Read] Extracting content using RAG/OCR tools [{model}]...")
+    extracted_text = ""
     if file_path and os.path.isfile(file_path):
         try:
-            with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-                content = f.read().strip()
-                if content:
-                    print(f"--> [Tool: OCR] Extracted {len(content)} chars from {file_path}")
-                    return content
+            from doc_read.rag.ingest import read_document, ingest_file
+            extracted_text = read_document(file_path) or ""
+            # Also auto-index to Qdrant knowledge base for future RAG queries
+            try:
+                ingest_file(file_path, source_type="doc_read")
+            except Exception as e:
+                print(f"--> [Doc Read] Auto-index to Qdrant warning: {e}")
+            print(f"--> [Doc Read] Extracted {len(extracted_text)} chars from {file_path}")
         except Exception as e:
-            print(f"--> [Tool: OCR] Note on reading {file_path}: {e}")
-    print("--> [Tool: OCR] Completed document text inspection.")
-    return ""
+            print(f"--> [Doc Read] Read error: {e}")
 
-async def vision_tool(state: AgentState) -> str:
-    file_path = state.get("file_path")
-    if file_path and any(str(file_path).lower().endswith(ext) for ext in [".png", ".jpg", ".jpeg", ".webp", ".pdf"]):
-        print(f"--> [Tool: Vision] Visual asset inspected: {file_path}")
-        return f"Visual inspection completed for {file_path}"
-    return ""
+    # RAG search for related context if available
+    retrieved_context = ""
+    sop_citations = []
+    try:
+        from doc_read.rag.search import kb_search
+        query = state.get("task") or state.get("user_prompt", "")
+        hits = kb_search(query, top_k=3)
+        if hits:
+            retrieved_context = "\n\n".join([h["text"] for h in hits])
+            sop_citations = list(set([h["source"] for h in hits]))
+    except Exception:
+        pass
 
-async def rag_search_tool(state: AgentState) -> dict:
-    prompt = state.get("user_prompt") or state.get("task", "")
-    print(f"--> [Tool: RAG Engine] Searching knowledge base for task context...")
-    return {
-        "retrieved_context": "",
-        "sop_citations": []
-    }
-
-
-async def doc_read_node(state: AgentState) -> dict:
-    model = state.get("step_models", {}).get("doc_read", "llava")
-    print(f"--> [Doc Read / Vision] Parsing document input with model [{model}]...")
-    
-    extracted_text = await ocr_tool(state)
-    vision_result = await vision_tool(state)
-    rag_result = await rag_search_tool(state)
-    
     return {
         "extracted_text": extracted_text,
-        "retrieved_context": rag_result.get("retrieved_context", ""),
-        "sop_citations": rag_result.get("sop_citations", []),
+        "retrieved_context": retrieved_context,
+        "sop_citations": sop_citations,
         "execution_history": [
             {"node": "doc_read", "status": "completed", "model": model},
             {"node": "ocr_tool", "status": "completed"},
             {"node": "vision_tool", "status": "completed"},
-            {"node": "rag_tool", "status": "completed"}
-        ]
+            {"node": "rag_tool", "status": "completed"},
+        ],
     }
 
 async def artifact_generator_node(state: AgentState) -> dict:
@@ -200,7 +239,10 @@ async def artifact_generator_node(state: AgentState) -> dict:
     repo_path = state.get("repo_path") or str(Path(__file__).parent.parent.resolve())
     target_file = state.get("file_path")
     code = state.get("generated_code")
-    
+
+    exports_dir = Path(__file__).parent.parent / "exports"
+    exports_dir.mkdir(parents=True, exist_ok=True)
+
     if code:
         # If user targeted a file (e.g. /py.py or py.py), write directly to target file!
         if target_file:
@@ -211,18 +253,16 @@ async def artifact_generator_node(state: AgentState) -> dict:
             artifact_path = str(dest)
             print(f"--> [Direct Write] Code written directly to: {artifact_path}")
         else:
-            os.makedirs("exports", exist_ok=True)
-            artifact_path = "exports/generated_code.py"
+            artifact_path = str(exports_dir / "generated_code.py")
             with open(artifact_path, "w", encoding="utf-8") as f:
                 f.write(code)
     elif not artifact_path:
-        os.makedirs("exports", exist_ok=True)
         task = state.get("task") or state.get("user_prompt", "deliverable")
-        sanitized_name = re.sub(r'[^a-zA-Z0-9_-]', '_', task[:30]).strip('_') or "deliverable"
-        artifact_path = f"exports/{sanitized_name}.txt"
+        sanitized_name = re.sub(r"[^a-zA-Z0-9_-]", "_", task[:30]).strip("_") or "deliverable"
+        artifact_path = str(exports_dir / f"{sanitized_name}.txt")
         with open(artifact_path, "w", encoding="utf-8") as f:
             f.write(f"Deliverable for task: {task}\n\nCompleted successfully.")
-            
+
     return {
         "artifact_path": artifact_path,
         "execution_history": [{"node": "artifact_generator", "status": "completed", "artifact_path": artifact_path}]
@@ -243,22 +283,115 @@ async def code_review_agent_node(state: AgentState) -> dict:
     return await _code_review_node(state)
 
 async def doc_write_node(state: AgentState) -> dict:
+    """
+    Doc-write node: delegates to the real doc_write_agent when available,
+    otherwise writes a simple markdown stub.
+    """
+    if _DOC_READ_AVAILABLE and _full_doc_write_node is not None:
+        print("--> [Doc Write] Delegating to full doc_write_agent...")
+        try:
+            return await _full_doc_write_node(state)
+        except Exception as exc:
+            print(f"--> [Doc Write] Agent error ({exc}), falling back to stub")
+
+    # ── Stub fallback ──────────────────────────────────────────────────────────
     model = state.get("step_models", {}).get("doc_write", "llama3.1:8b")
     task = state.get("task") or state.get("user_prompt", "deliverable")
-    print(f"--> [Doc Write] Drafting deliverable using model [{model}]...")
-    
-    os.makedirs("exports", exist_ok=True)
-    sanitized_name = re.sub(r'[^a-zA-Z0-9_-]', '_', task[:30]).strip('_') or "deliverable"
-    artifact_path = f"exports/{sanitized_name}.md"
-    
+    print(f"--> [Doc Write / Stub] Drafting deliverable using model [{model}]...")
+
+    exports_dir = Path(__file__).parent.parent / "exports"
+    exports_dir.mkdir(parents=True, exist_ok=True)
+    sanitized_name = re.sub(r"[^a-zA-Z0-9_-]", "_", task[:30]).strip("_") or "deliverable"
+    artifact_path = str(exports_dir / f"{sanitized_name}.md")
+
     content = state.get("extracted_text") or f"# Deliverable\n\n**Task:** {task}\n\nCompleted documentation."
     with open(artifact_path, "w", encoding="utf-8") as f:
         f.write(content)
-        
+
     return {
+        "doc_title": task[:50],
+        "doc_format": "md",
+        "doc_content": content,
+        "doc_sections": [],
         "artifact_path": artifact_path,
-        "execution_history": [{"node": "doc_write", "status": "report_drafted", "model": model, "artifact": artifact_path}]
+        "execution_history": [{"node": "doc_write", "status": "report_drafted", "model": model, "artifact": artifact_path}],
     }
+
+async def chat_agent_node(state: AgentState) -> dict:
+    """
+    Conversational agent: answers general questions inline using RAG context
+    from documents indexed in Qdrant when available.
+    Does NOT write any file or generate an artifact.
+    The response_text is displayed directly in the chat window.
+    """
+    from langchain_ollama import ChatOllama
+    from langchain_core.messages import HumanMessage, SystemMessage as SM
+
+    model_name: str = (
+        state.get("step_models", {}).get("chat_agent")
+        or os.getenv("ROUTER_MODEL", "llama3.1:latest")
+    )
+    prompt = state.get("task") or state.get("user_prompt", "")
+    print(f"--> [Chat Agent] Answering conversationally with model [{model_name}]...")
+
+    # ── Query Qdrant RAG Knowledge Base ────────────────────────────────────────
+    rag_context = ""
+    citations = []
+    try:
+        from doc_read.rag.search import kb_search
+        hits = kb_search(prompt, top_k=4)
+        if hits:
+            context_blocks = []
+            for h in hits:
+                src = h.get("source", "document")
+                idx = h.get("chunk_index", 0)
+                txt = h.get("text", "").strip()
+                context_blocks.append(f"Document: [{src} | section {idx}]\n{txt}")
+                if src not in citations:
+                    citations.append(src)
+            rag_context = "\n\n---\n\n".join(context_blocks)
+            print(f"--> [Chat Agent RAG] Injected {len(hits)} context chunks from: {', '.join(citations)}")
+    except Exception as e:
+        print(f"--> [Chat Agent RAG] Note on searching knowledge base: {e}")
+
+    if rag_context:
+        system_prompt = (
+            "You are an expert AI assistant embedded in a secure local AI workbench.\n"
+            "You have access to relevant information extracted from the user's workspace documents in the knowledge base.\n\n"
+            "=== RETRIEVED KNOWLEDGE BASE CONTEXT ===\n"
+            f"{rag_context}\n"
+            "=========================================\n\n"
+            "Instructions:\n"
+            "1. Use the retrieved knowledge base context above to accurately and specifically answer the user's query.\n"
+            "2. If the user asks about a specific term, program, document, acronym, or procedure found in the context (such as 'hh goa', inspection steps, parameters, names), explain it using the exact information in the documents.\n"
+            "3. Cite the source document name when providing information from it.\n"
+            "4. Format your answer with clear markdown (bullet points, bold text, code blocks where appropriate)."
+        )
+    else:
+        system_prompt = (
+            "You are a helpful, knowledgeable AI assistant embedded in a local AI workbench. "
+            "Answer the user's question clearly and concisely. Use markdown for formatting when helpful "
+            "(code blocks, bold, lists). Be direct and informative."
+        )
+
+    llm = ChatOllama(model=model_name, temperature=0.7)
+    try:
+        response = await llm.ainvoke([
+            SM(content=system_prompt),
+            HumanMessage(content=prompt),
+        ])
+        response_text = str(response.content).strip()
+    except Exception as exc:
+        response_text = f"I encountered an error: {exc}"
+
+    print(f"--> [Chat Agent] Response generated ({len(response_text)} chars).")
+    return {
+        "response_text": response_text,
+        "retrieved_context": rag_context,
+        "sop_citations": citations,
+        "execution_history": [{"node": "chat_agent", "status": "completed", "model": model_name, "rag_hits": len(citations)}],
+    }
+
 
 async def output_validator_node(state: AgentState) -> dict:
     print("--> [Member 6: Output Validator] Verifying schemas and field completeness...")
@@ -275,19 +408,39 @@ async def guardrails_check_node(state: AgentState) -> dict:
     }
 
 async def human_approval_node(state: AgentState) -> dict:
-    artifact = state.get("artifact_path", "No artifact")
+    """
+    Only interrupt for document workflows that produced a real deliverable file.
+    Auto-approve coding artifacts and anything without a real artifact path.
+    """
+    plan = state.get("execution_plan", [])
+    artifact = state.get("artifact_path") or ""
+
+    # Check if this is a real document workflow with an actual file
+    is_doc_workflow = any(step in plan for step in ("doc_read", "doc_write"))
+    has_real_artifact = bool(artifact and os.path.isfile(str(artifact)))
+
+    if not is_doc_workflow or not has_real_artifact:
+        # Auto-approve: coding artifacts, empty artifacts, chat responses
+        print("-->[Human Approval] Auto-approved (non-document or no artifact).")
+        return {
+            "human_decision": "auto",
+            "human_approved": True,
+            "execution_history": [{"node": "human_approval", "status": "auto_approved"}],
+        }
+
+    # Real document workflow — require explicit human sign-off
     decision = interrupt({
-        "message": "Human approval required for final release.",
+        "message": "Human approval required for final document release.",
         "artifact": artifact,
         "validation": state.get("validation_status"),
-        "guardrails": state.get("guardrails_passed")
+        "guardrails": state.get("guardrails_passed"),
     })
     raw_decision = str(decision).strip()
     approved = raw_decision.lower() in ("yes", "y", "approve", "approved")
     return {
         "human_decision": raw_decision,
         "human_approved": approved,
-        "execution_history": [{"node": "human_approval", "status": "approved" if approved else "rejected"}]
+        "execution_history": [{"node": "human_approval", "status": "approved" if approved else "rejected"}],
     }
 
 
@@ -338,6 +491,7 @@ builder = StateGraph(AgentState)
 builder.add_node("watchman", watchman_node)
 builder.add_node("orchestrator", orchestrator_node)
 builder.add_node("clarification_node", clarification_node)
+builder.add_node("chat_agent", chat_agent_node)          # ← new
 builder.add_node("doc_read", doc_read_node)
 builder.add_node("coding_agent", coding_agent_node)
 builder.add_node("code_test_agent", code_test_agent_node)
@@ -356,6 +510,7 @@ builder.add_conditional_edges(
     "orchestrator",
     dispatch_next_step,
     {
+        "chat_agent": "chat_agent",               # ← new: inline Q&A, no artifact
         "doc_read": "doc_read",
         "coding_agent": "coding_agent",
         "doc_write": "doc_write",
@@ -363,6 +518,9 @@ builder.add_conditional_edges(
         "clarification_node": "clarification_node"
     }
 )
+
+# Chat agent goes directly to END — no quality gates, no artifacts
+builder.add_edge("chat_agent", END)
 
 builder.add_edge("clarification_node", END)
 
@@ -400,14 +558,14 @@ checkpointer = MemorySaver()
 app = builder.compile(checkpointer=checkpointer)
 
 
-try:
-    img_data = app.get_graph().draw_mermaid_png()
-    img = Image(img_data)
-    with open("builder_graph.png", "wb") as f:
-        f.write(img_data)
-    print("builder graph saved to builder_graph.png")
-except Exception as e:
-    print(f"[Notice] Could not render builder_graph.png via mermaid.ink: {e}")
+# try:
+#     img_data = app.get_graph().draw_mermaid_png()
+#     img = Image(img_data)
+#     with open("builder_graph.png", "wb") as f:
+#         f.write(img_data)
+#     print("builder graph saved to builder_graph.png")
+# except Exception as e:
+#     print(f"[Notice] Could not render builder_graph.png via mermaid.ink: {e}")
 
 
 async def main():

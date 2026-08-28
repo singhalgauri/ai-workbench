@@ -18,6 +18,7 @@ STEP_MODEL_MAP: Dict[str, str] = {
     "doc_read": os.getenv("VISION_MODEL", "llava"),
     "coding_agent": os.getenv("CODING_MODEL", "qwen2.5-coder:7b"),
     "doc_write": os.getenv("DOC_MODEL", "llama3.1:8b"),
+    "chat_agent": os.getenv("ROUTER_MODEL", "llama3.1:latest"),
 }
 
 def get_model_for_step(step_name: str) -> str:
@@ -37,38 +38,59 @@ def level_1_regex_planner(prompt: str, file_path: Optional[str] = None) -> Optio
     if re.fullmatch(r"(.)\1{3,}", text) or text in ["asdf", "asdfg", "asdfgh", "qwerty", "zxcv"]:
         return []
 
-    is_coding = bool(re.search(r"\b(code|script|python|program|function|class|algorithm|implement|generate\s+code|bfs|dfs|bsf|calculate|math|compute)\b", text))
-    is_doc = bool(re.search(r"\b(read|parse|extract|scan|image|pdf|drawing|blueprint|ocr|vision|inspection|sop)\b", text))
-    is_writing = bool(re.search(r"\b(report|write|summary|document|note|dossier|draft|approval|export|essay)\b", text))
+    # Explicit coding ACTION (always goes to coding_agent regardless of context)
+    is_coding_action = bool(re.search(
+        r"\b(write\s+(a\s+)?(code|script|function|class|program|algorithm)|"
+        r"implement|generate\s+code|code\s+(a|the|this)|program\s+(a|the|this)|"
+        r"create\s+(a\s+)?(function|class|script)|"
+        r"calculate|compute|fibonacci|factorial|leetcode|recursive(ly)?)\b",
+        text
+    ))
+    # Algorithm/CS name WITHOUT a question word → likely also a coding request
+    is_algo_name = bool(re.search(r"\b(bfs|dfs|bst|heap|sort|traverse|prime\s+number)\b", text))
+    is_question_intent = bool(re.search(r"\b(what|who|when|where|why|how|explain|tell me|describe|define|is\s+a|are\s+a)\b", text))
+    is_coding = is_coding_action or (is_algo_name and not is_question_intent)
 
-    # If the primary request is coding / programming
+    is_doc = bool(re.search(r"\b(read|parse|extract|scan|image|pdf|drawing|blueprint|ocr|vision|inspection|sop)\b", text))
+    # Only route to doc_write for EXPLICIT document-format requests
+    is_doc_writing = bool(re.search(
+        r"\b(report|presentation|whitepaper|proposal|dossier|brief|memo|document|docx|pptx|draft\s+a|write\s+a\s+report|create\s+a\s+report|generate\s+a\s+report)\b",
+        text
+    ))
+
+    # Coding task
     if is_coding and not is_doc:
         print("--> [Planner Tier 1] Plan resolved: coding task -> ['coding_agent']")
         return ["coding_agent"]
 
-    # If the primary request is document inspection / reading
+    # Document reading/inspection (file attached OR explicit read keywords)
     if is_doc or (has_file and not is_coding):
         print("--> [Planner Tier 1] Plan resolved: document task -> ['doc_read']")
         return ["doc_read"]
 
-    # If the request is purely writing a report/document without reading
-    if is_writing and not is_coding:
+    # Explicit formatted document writing (word doc, pptx, report, etc.)
+    if is_doc_writing and not is_coding:
         print("--> [Planner Tier 1] Plan resolved: document writing -> ['doc_write']")
         return ["doc_write"]
 
-    return None
+    # Everything else: general Q&A, explanations, summaries → chat inline
+    print("--> [Planner Tier 1] Plan resolved: general question -> ['chat_agent']")
+    return ["chat_agent"]
 
 # --- LEVEL 2: LLM SEMANTIC STEP DECOMPOSER ---
 PLANNER_SYSTEM_PROMPT = """
 You are the central Orchestrator Brain for a Sovereign AI system.
 Break down the user task into an ordered JSON list of execution steps from these worker nodes:
-- "doc_read": Document parsing and ingestion. Note: This step automatically transitions to "doc_write", so do not plan "doc_write" if "doc_read" is already planned.
-- "coding_agent": Run calculations, write/execute Python code in a sandbox.
-- "doc_write": Generate final report/deliverable directly (only when "doc_read" is not needed).
+- "chat_agent": Answer general questions, explain concepts, write short summaries or casual content INLINE (no file output). Use this for everyday Q&A.
+- "coding_agent": Write, run, and test Python code. Use for any programming or calculation task.
+- "doc_read": Parse and ingest documents (PDF, DOCX, images). Note: automatically transitions to "doc_write".
+- "doc_write": Generate a formal structured deliverable (report, presentation, whitepaper) as a file. Only when user explicitly wants a document file output.
 
 Rules:
-1. If the prompt is unclear or nonsensical, return {"plan": []}.
-2. Return ONLY valid JSON: {"plan": ["step1", "step2"]}
+1. Prefer "chat_agent" for anything conversational, explanatory, or general.
+2. Only use "doc_write" when the user explicitly wants a report/document/pptx/docx output file.
+3. If the prompt is unclear or nonsensical, return {"plan": []}.
+4. Return ONLY valid JSON: {"plan": ["step1"]}
 """
 
 def generate_execution_plan(user_prompt: str, file_path: Optional[str] = None) -> List[str]:

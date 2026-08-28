@@ -49,6 +49,9 @@ class AgentState(TypedDict, total=False):
     human_decision: Optional[str]      # Raw human input at the approval gate
     human_approved: bool
 
+    # ── Chat / Conversational Response ─────────────────────────────────────────
+    response_text: Optional[str]           # Inline text answer from chat_agent (no artifact)
+
     # ── Error & Audit ──────────────────────────────────────────────────────────
     error_message: Optional[str]
     execution_history: Annotated[List[Dict[str, str]], operator.add]
