@@ -1609,3 +1609,224 @@ kbd {
 .chat-send-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 .chat-meta { display: flex; align-items: center; justify-content: space-between; padding: 0.35rem 0.1rem 0; font-size: 0.7rem; color: var(--text-muted); }
 .chat-attached-file { display: flex; align-items: center; gap: 0.35rem; padding: 0.2rem 0.5rem; background: var(--surface-raised); border: 1px solid var(--border-subtle); border-radius: 5px; font-size: 0.72rem; color: var(--text-secondary); }
+
+/* ================================
+   Memories + Skills
+   ================================ */
+
+.memory-skills-container {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin-top: 2rem;
+}
+
+.memory-skills-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1.25rem;
+}
+
+.memory-skills-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.memory-skills-kicker {
+  margin: 0 0 0.35rem;
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.memory-skills-header h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  color: var(--text-primary);
+}
+
+.memory-skills-header p {
+  margin: 0.35rem 0 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.feature-icon {
+  font-size: 1.4rem;
+}
+
+.feature-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.feature-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.feature-item-content {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.item-icon {
+  flex-shrink: 0;
+}
+
+.feature-item h3 {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.item-description {
+  margin: 0.3rem 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.status {
+  display: inline-block;
+  margin-top: 0.4rem;
+  font-size: 0.7rem;
+}
+
+.status.enabled {
+  color: #22c55e;
+}
+
+.status.disabled {
+  color: var(--text-muted);
+}
+
+.item-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
+.toggle-button,
+.delete-button,
+.add-button {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.45rem 0.7rem;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 0.75rem;
+}
+
+.toggle-button:hover,
+.delete-button:hover,
+.add-button:hover {
+  border-color: var(--text-secondary);
+  color: var(--text-primary);
+}
+
+.add-button {
+  width: 100%;
+  margin-top: 1rem;
+  padding: 0.65rem;
+}
+
+@media (max-width: 800px) {
+  .memory-skills-container {
+    grid-template-columns: 1fr;
+  }
+
+  .feature-item {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .item-actions {
+    width: 100%;
+  }
+}
+/* ================================
+   Add Memory / Add Skill Popup
+   ================================ */
+
+.popup-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.65);
+  z-index: 1000;
+  padding: 1rem;
+}
+
+.popup {
+  width: min(450px, 100%);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1.5rem;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
+}
+
+.popup h2 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 1.2rem;
+}
+
+.popup > p {
+  margin: 0.5rem 0 1.25rem;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+.popup input,
+.popup textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.75rem;
+  margin-bottom: 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.85rem;
+  outline: none;
+}
+
+.popup input:focus,
+.popup textarea:focus {
+  border-color: var(--text-secondary);
+}
+
+.popup textarea {
+  resize: vertical;
+}
+
+.popup-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-top: 0.4rem;
+}
+
+.popup-add {
+  width: auto;
+  margin-top: 0;
+}
