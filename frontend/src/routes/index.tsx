@@ -7,6 +7,7 @@ import { Documents } from '../pages/Documents'
 import { Settings } from '../pages/Settings'
 import { Tasks, TaskDetail } from '../pages/Tasks'
 import { Login } from '../pages/Login'
+import { Cookbook } from '../pages/Cookbook'
 
 export const router = createBrowserRouter([
   { path: '/login', element: <Login /> },
@@ -20,6 +21,7 @@ export const router = createBrowserRouter([
       { path: 'tasks/:taskId', element: <TaskDetail /> },
       { path: 'artifacts', element: <Artifacts /> },
       { path: 'settings', element: <Settings /> },
+      { path: 'cookbook', element: <Cookbook /> },
       // Catch-all redirect
       { path: '*', element: <Navigate to="/" replace /> },
     ],
