@@ -68,10 +68,9 @@ button {
   align-items: center;
   gap: 11px;
   padding: 0 8px;
-  border: 1px solid var(--border);
   border-radius: 2px;
   color: var(--text-primary);
-  background: var(--card);
+
   font-family: 'DM Serif Display', Georgia, serif;
   font-size: 22px;
   font-weight: 400;

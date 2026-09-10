@@ -4,7 +4,6 @@ import { NavLink } from 'react-router-dom'
 
 const navigation = [
   { label: 'Dashboard', path: '/', icon: '◈' },
-  { label: 'Assistant', path: '/assistant', icon: '✦' },
   { label: 'Documents', path: '/documents', icon: '▤' },
   { label: 'Tasks', path: '/tasks', icon: '✓' },
   { label: 'Artifacts', path: '/artifacts', icon: '◇' },
@@ -14,8 +13,8 @@ export function Sidebar() {
   return (
     <aside className="sidebar">
       <div className="brand">
-        <span className="brand-mark">S</span>
-        Enclave AI
+        
+        Remi
       </div>
 
       <p className="workspace-label">Workspace</p>

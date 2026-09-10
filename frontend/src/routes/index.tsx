@@ -14,7 +14,7 @@ export const router = createBrowserRouter([
     element: <MainLayout />,
     children: [
       { index: true, element: <Dashboard /> },
-      { path: 'assistant', element: <Assistant /> },
+      
       { path: 'documents', element: <Documents /> },
       { path: 'tasks', element: <Tasks /> },
       { path: 'tasks/:taskId', element: <TaskDetail /> },
