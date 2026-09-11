@@ -1,7 +1,6 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { MainLayout } from '../layouts/MainLayout'
 import { Artifacts } from '../pages/Artifacts'
-import { Assistant } from '../pages/Assistant'
 import { Dashboard } from '../pages/Dashboard'
 import { Documents } from '../pages/Documents'
 import { Settings } from '../pages/Settings'

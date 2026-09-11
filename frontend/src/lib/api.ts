@@ -34,6 +34,7 @@ export interface TaskResult {
     guardrails_passed?: boolean
     human_approved?: boolean
     error_message?: string
+    response_text?: string
     doc_title?: string
     doc_format?: string
     doc_content?: string
@@ -60,6 +61,28 @@ export interface Document {
   updated: string
   owner: string
   path: string
+  truthStatus?: 'kb_baseline' | 'incoming_revision' | 'canonical'
+  hasContradictions?: boolean
+  contradictionCount?: number
+}
+
+export interface ContradictionItem {
+  id: string
+  title: string
+  category: string
+  severity: 'critical' | 'high' | 'medium'
+  risk: string
+  old_line: string
+  new_line: string
+}
+
+export interface IngestionCheckResponse {
+  status: string
+  baseline_doc: string
+  incoming_doc: string
+  contradiction_count: number
+  message: string
+  contradictions: ContradictionItem[]
 }
 
 export interface SystemStatus {
@@ -71,7 +94,7 @@ export interface SystemStatus {
 }
 
 export interface SSEEvent {
-  type: 'event' | 'approval_required' | 'done' | 'ping'
+  type: 'event' | 'approval_required' | 'done' | 'ping' | 'ai_response'
   node?: string
   status?: string
   timestamp?: number
@@ -143,6 +166,28 @@ export async function uploadDocument(file: File): Promise<Document> {
   const res = await fetch(`${BASE_URL}/documents/upload`, { method: 'POST', body: form })
   if (!res.ok) throw new Error(`Upload failed: ${res.status}`)
   return res.json() as Promise<Document>
+}
+
+export function checkDocumentContradictions(filename: string = 'task 2_ hhg.pdf'): Promise<IngestionCheckResponse> {
+  return request<IngestionCheckResponse>('/documents/ingest/check-contradictions', {
+    method: 'POST',
+    body: JSON.stringify({ filename }),
+  })
+}
+
+export function resolveDocumentIngestion(
+  filename: string,
+  truthDecision: 'kb_baseline' | 'incoming_revision',
+  hunkResolutions?: Record<string, string>
+): Promise<{ status: string; filename: string; truth_decision: string; message: string }> {
+  return request('/documents/ingest/resolve', {
+    method: 'POST',
+    body: JSON.stringify({
+      filename,
+      truth_decision: truthDecision,
+      hunk_resolutions: hunkResolutions,
+    }),
+  })
 }
 
 // ── artifacts ──────────────────────────────────────────────────────────────────
