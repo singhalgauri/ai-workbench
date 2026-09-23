@@ -1,411 +1,170 @@
 import { useState } from 'react'
-
-type Memory = {
-  id: number
-  text: string
-  enabled: boolean
-}
-
-type Skill = {
-  id: number
-  name: string
-  description: string
-  enabled: boolean
-}
-
-const initialMemories: Memory[] = [
-  {
-    id: 1,
-    text: 'User prefers Python for AI projects',
-    enabled: true,
-  },
-  {
-    id: 2,
-    text: 'User is working on AI projects',
-    enabled: true,
-  },
-  {
-    id: 3,
-    text: 'User prefers concise responses',
-    enabled: false,
-  },
-]
-
-const initialSkills: Skill[] = [
-  {
-    id: 1,
-    name: 'Web Research',
-    description: 'Search and summarize information',
-    enabled: true,
-  },
-  {
-    id: 2,
-    name: 'Code Analysis',
-    description: 'Analyze and explain source code',
-    enabled: true,
-  },
-  {
-    id: 3,
-    name: 'Document Analysis',
-    description: 'Analyze uploaded documents',
-    enabled: false,
-  },
-]
+import { Link } from 'react-router-dom'
 
 export function Settings() {
-  const [memories, setMemories] = useState(initialMemories)
-  const [skills, setSkills] = useState(initialSkills)
+  const [workspaceName, setWorkspaceName] = useState('Remi AI Workbench')
+  const [airGapMode, setAirGapMode] = useState(true)
+  const [defaultModel, setDefaultModel] = useState('Gemini 1.5 Pro')
+  const [temperature, setTemperature] = useState(0.2)
+  const [maxTokens, setMaxTokens] = useState(4096)
+  const [auditLogging, setAuditLogging] = useState(true)
+  const [toast, setToast] = useState<string | null>(null)
 
-  const [showMemoryForm, setShowMemoryForm] = useState(false)
-  const [showSkillForm, setShowSkillForm] = useState(false)
-
-  const [memoryText, setMemoryText] = useState('')
-  const [skillName, setSkillName] = useState('')
-  const [skillDescription, setSkillDescription] = useState('')
-
-  const toggleMemory = (id: number) => {
-    setMemories((current) =>
-      current.map((memory) =>
-        memory.id === id
-          ? { ...memory, enabled: !memory.enabled }
-          : memory,
-      ),
-    )
+  const showToast = (msg: string) => {
+    setToast(msg)
+    setTimeout(() => setToast(null), 3000)
   }
 
-  const toggleSkill = (id: number) => {
-    setSkills((current) =>
-      current.map((skill) =>
-        skill.id === id
-          ? { ...skill, enabled: !skill.enabled }
-          : skill,
-      ),
-    )
-  }
-
-  const deleteMemory = (id: number) => {
-    setMemories((current) =>
-      current.filter((memory) => memory.id !== id),
-    )
-  }
-
-  const deleteSkill = (id: number) => {
-    setSkills((current) =>
-      current.filter((skill) => skill.id !== id),
-    )
-  }
-
-  // ADD MEMORY
-  const addMemory = () => {
-    if (!memoryText.trim()) return
-
-    const newMemory: Memory = {
-      id: Date.now(),
-      text: memoryText,
-      enabled: true,
-    }
-
-    setMemories((current) => [...current, newMemory])
-    setMemoryText('')
-    setShowMemoryForm(false)
-  }
-
-  // ADD SKILL
-  const addSkill = () => {
-    if (!skillName.trim() || !skillDescription.trim()) return
-
-    const newSkill: Skill = {
-      id: Date.now(),
-      name: skillName,
-      description: skillDescription,
-      enabled: true,
-    }
-
-    setSkills((current) => [...current, newSkill])
-    setSkillName('')
-    setSkillDescription('')
-    setShowSkillForm(false)
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault()
+    showToast('Workspace settings saved successfully.')
   }
 
   return (
     <>
+      {toast && (
+        <div className="brain-toast" role="status">
+          <span className="toast-icon">✓</span>
+          <span>{toast}</span>
+        </div>
+      )}
+
       <p className="page-kicker">Configure</p>
-
       <h1 className="page-title">Settings</h1>
-
       <p className="page-description">
-        Manage workspace preferences, access, and integrations.
+        Manage workspace preferences, inference configurations, and air-gapped security boundaries.
       </p>
 
-      <div className="memory-skills-container">
-
-        {/* ================= MEMORIES ================= */}
-
-        <section className="memory-skills-card">
-
-          <div className="memory-skills-header">
-            <div>
-              <p className="memory-skills-kicker">MEMORY</p>
-
-              <h2>Memories</h2>
-
-              <p>
-                Information the AI can remember about your workspace.
-              </p>
-            </div>
-
-            
+      {/* Relocation Announcement Card */}
+      <div className="relocation-banner" role="region" aria-label="Feature relocation announcement">
+        <div className="relocation-content">
+          <span className="relocation-icon" aria-hidden="true">◎</span>
+          <div>
+            <h3>Skills &amp; Memory relocated to Brain</h3>
+            <p>
+              Autonomous Agents, the modular Skills Library, and Neural Memory context have been moved to the new <strong>Brain</strong> studio for unified cognitive management.
+            </p>
           </div>
-
-          <div className="feature-list">
-
-            {memories.map((memory) => (
-              <div className="feature-item" key={memory.id}>
-
-                <div className="feature-item-content">
-
-                  
-
-                  <div>
-                    <h3>{memory.text}</h3>
-
-                    <span
-                      className={
-                        memory.enabled
-                          ? 'status enabled'
-                          : 'status disabled'
-                      }
-                    >
-                      {memory.enabled ? 'Enabled' : 'Disabled'}
-                    </span>
-                  </div>
-
-                </div>
-
-                <div className="item-actions">
-
-                  <button
-                    className="toggle-button"
-                    onClick={() => toggleMemory(memory.id)}
-                  >
-                    {memory.enabled ? 'ON' : 'OFF'}
-                  </button>
-
-                  <button
-                    className="delete-button"
-                    onClick={() => deleteMemory(memory.id)}
-                  >
-                    Delete
-                  </button>
-
-                </div>
-
-              </div>
-            ))}
-
-          </div>
-
-          <button
-            className="add-button"
-            onClick={() => setShowMemoryForm(true)}
-          >
-            + Add Memory
-          </button>
-
-        </section>
-
-
-        {/* ================= SKILLS ================= */}
-
-        <section className="memory-skills-card">
-
-          <div className="memory-skills-header">
-
-            <div>
-              <p className="memory-skills-kicker">
-                CAPABILITIES
-              </p>
-
-              <h2>Skills</h2>
-
-              <p>
-                Skills that are available to the AI Workbench.
-              </p>
-            </div>
-
-            
-
-          </div>
-
-          <div className="feature-list">
-
-            {skills.map((skill) => (
-              <div className="feature-item" key={skill.id}>
-
-                <div className="feature-item-content">
-
-                  
-
-                  <div>
-
-                    <h3>{skill.name}</h3>
-
-                    <p className="item-description">
-                      {skill.description}
-                    </p>
-
-                    <span
-                      className={
-                        skill.enabled
-                          ? 'status enabled'
-                          : 'status disabled'
-                      }
-                    >
-                      {skill.enabled ? 'Enabled' : 'Disabled'}
-                    </span>
-
-                  </div>
-
-                </div>
-
-                <div className="item-actions">
-
-                  <button
-                    className="toggle-button"
-                    onClick={() => toggleSkill(skill.id)}
-                  >
-                    {skill.enabled ? 'ON' : 'OFF'}
-                  </button>
-
-                  <button
-                    className="delete-button"
-                    onClick={() => deleteSkill(skill.id)}
-                  >
-                    Delete
-                  </button>
-
-                </div>
-
-              </div>
-            ))}
-
-          </div>
-
-          <button
-            className="add-button"
-            onClick={() => setShowSkillForm(true)}
-          >
-            + Add Skill
-          </button>
-
-        </section>
-
+        </div>
+        <Link to="/brain" className="forge-cta-button" style={{ textDecoration: 'none' }}>
+          <span>Open Brain Studio →</span>
+        </Link>
       </div>
 
-
-      {/* ================= ADD MEMORY POPUP ================= */}
-
-      {showMemoryForm && (
-        <div className="popup-overlay">
-
-          <div className="popup">
-
-            <h2>Add Memory</h2>
-
-            <p>
-              Add something you want the AI to remember.
-            </p>
-
-            <input
-              type="text"
-              placeholder="Example: User prefers C++"
-              value={memoryText}
-              onChange={(e) => setMemoryText(e.target.value)}
-              autoFocus
-            />
-
-            <div className="popup-actions">
-
-              <button
-                className="delete-button"
-                onClick={() => {
-                  setMemoryText('')
-                  setShowMemoryForm(false)
-                }}
-              >
-                Cancel
-              </button>
-
-              <button
-                className="add-button popup-add"
-                onClick={addMemory}
-              >
-                Add Memory
-              </button>
-
-            </div>
-
+      <form onSubmit={handleSave} className="settings-grid">
+        {/* General Workspace Card */}
+        <section className="settings-card">
+          <div className="settings-card-header">
+            <h3>General Preferences</h3>
+            <p>Core workspace identity and security posture</p>
           </div>
 
-        </div>
-      )}
-
-
-      {/* ================= ADD SKILL POPUP ================= */}
-
-      {showSkillForm && (
-        <div className="popup-overlay">
-
-          <div className="popup">
-
-            <h2>Add Skill</h2>
-
-            <p>
-              Add a skill that the AI Workbench can use.
-            </p>
-
+          <div className="form-group">
+            <label htmlFor="settings-ws-name">Workspace Name</label>
             <input
+              id="settings-ws-name"
               type="text"
-              placeholder="Skill name"
-              value={skillName}
-              onChange={(e) => setSkillName(e.target.value)}
-              autoFocus
+              value={workspaceName}
+              onChange={(e) => setWorkspaceName(e.target.value)}
+              className="brain-search-input"
             />
-
-            <textarea
-              placeholder="Skill description"
-              value={skillDescription}
-              onChange={(e) => setSkillDescription(e.target.value)}
-              rows={4}
-            />
-
-            <div className="popup-actions">
-
-              <button
-                className="delete-button"
-                onClick={() => {
-                  setSkillName('')
-                  setSkillDescription('')
-                  setShowSkillForm(false)
-                }}
-              >
-                Cancel
-              </button>
-
-              <button
-                className="add-button popup-add"
-                onClick={addSkill}
-              >
-                Add Skill
-              </button>
-
-            </div>
-
           </div>
 
-        </div>
-      )}
+          <div className="settings-toggle-row">
+            <div>
+              <strong>Enforce Air-Gap Isolation</strong>
+              <p className="item-description">
+                Disallow external network telemetry; restrict execution strictly to local sandboxes.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="toggle-button"
+              onClick={() => setAirGapMode(!airGapMode)}
+            >
+              {airGapMode ? 'ENABLED' : 'DISABLED'}
+            </button>
+          </div>
 
+          <div className="settings-toggle-row">
+            <div>
+              <strong>Audit Logging</strong>
+              <p className="item-description">
+                Record all agent task runs and sandbox syscalls into local audit ledger.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="toggle-button"
+              onClick={() => setAuditLogging(!auditLogging)}
+            >
+              {auditLogging ? 'ENABLED' : 'DISABLED'}
+            </button>
+          </div>
+        </section>
+
+        {/* Model & Inference Card */}
+        <section className="settings-card">
+          <div className="settings-card-header">
+            <h3>Inference Defaults</h3>
+            <p>Default parameters for prompt executions</p>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="settings-model-select">Default Primary LLM</label>
+            <select
+              id="settings-model-select"
+              value={defaultModel}
+              onChange={(e) => setDefaultModel(e.target.value)}
+              className="brain-select"
+              style={{ width: '100%' }}
+            >
+              <option value="Gemini 1.5 Pro">Gemini 1.5 Pro</option>
+              <option value="Gemini 1.5 Flash">Gemini 1.5 Flash</option>
+              <option value="Claude 3.5 Sonnet">Claude 3.5 Sonnet</option>
+              <option value="Llama 3.1 70B (Local)">Llama 3.1 70B (Local)</option>
+              <option value="DeepSeek Coder V2 (Local)">DeepSeek Coder V2 (Local)</option>
+            </select>
+          </div>
+
+          <div className="form-group">
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <label htmlFor="settings-temp-slider">Temperature</label>
+              <span className="item-meta">{temperature}</span>
+            </div>
+            <input
+              id="settings-temp-slider"
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value={temperature}
+              onChange={(e) => setTemperature(parseFloat(e.target.value))}
+              style={{ width: '100%', accentColor: 'var(--text-primary)' }}
+            />
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="settings-max-tokens">Max Response Tokens</label>
+            <input
+              id="settings-max-tokens"
+              type="number"
+              min="512"
+              max="32768"
+              step="512"
+              value={maxTokens}
+              onChange={(e) => setMaxTokens(parseInt(e.target.value, 10))}
+              className="brain-search-input"
+            />
+          </div>
+
+          <div style={{ marginTop: '1.5rem', display: 'flex', justifyContent: 'flex-end' }}>
+            <button type="submit" className="forge-cta-button">
+              <span>Save Workspace Settings</span>
+            </button>
+          </div>
+        </section>
+      </form>
     </>
   )
 }

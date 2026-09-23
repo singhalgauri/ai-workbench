@@ -4,7 +4,7 @@ import type { SSEEvent } from '../lib/api'
 
 const nodeIcons: Record<string, string> = {
   watchman: '◈',
-  orchestrator: '⚡',
+  orchestrator: '✦',
   doc_read: '▧',
   ocr_tool: '▧',
   vision_tool: '◉',
@@ -65,7 +65,7 @@ export function ActivityFeed() {
         <>
           <div className="agent-context">
             <span className="agent-glyph">
-              {status === 'awaiting_approval' ? '⊡' : isLive ? '⚡' : '◈'}
+              {status === 'awaiting_approval' ? '⊡' : isLive ? '✦' : '◈'}
             </span>
             <div>
               <strong>

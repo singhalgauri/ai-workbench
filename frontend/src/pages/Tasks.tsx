@@ -192,19 +192,19 @@ export function TaskDetail() {
 
   const nodeIcons: Record<string, string> = {
     watchman: '◈',
-    orchestrator: '⚡',
+    orchestrator: '✦',
     doc_read: '▧',
     ocr_tool: '▧',
     vision_tool: '◉',
     rag_tool: '⌕',
     coding_agent: '{ }',
     code_test_agent: '✓',
-    code_review_agent: '🔍',
+    code_review_agent: '⚑',
     doc_write: '✎',
     output_validator: '✓',
-    guardrails_check: '🛡',
+    guardrails_check: '⛨',
     artifact_generator: '◇',
-    human_approval: '👤',
+    human_approval: '⊡',
     server: '◈',
   }
 

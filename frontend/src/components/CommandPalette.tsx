@@ -9,6 +9,7 @@ const commands = [
   { label: 'Start a new task', shortcut: 'N', path: '/assistant' },
   { label: 'Open knowledge base', shortcut: 'K', path: '/documents' },
   { label: 'View generated artifacts', shortcut: 'A', path: '/artifacts' },
+  { label: 'Open Brain & Agent Studio', shortcut: 'B', path: '/brain' },
   { label: 'Open system settings', shortcut: 'S', path: '/settings' },
 ]
 

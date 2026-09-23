@@ -8,6 +8,7 @@ const navigation = [
   { label: 'Tasks', path: '/tasks', icon: '✓' },
   { label: 'Artifacts', path: '/artifacts', icon: '◇' },
   { label: 'Cookbook', path: '/cookbook', icon: '⊞' },
+  { label: 'Brain', path: '/brain', icon: '◎' },
 ]
 
 export function Sidebar() {

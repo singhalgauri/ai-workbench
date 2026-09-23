@@ -129,7 +129,7 @@ export function Documents() {
 
       {activeNotification && (
         <div className="ingestion-notification-banner" role="alert">
-          <span className="notif-icon">🛡️</span>
+          <span className="notif-icon">⛨</span>
           <span>{activeNotification}</span>
           <button
             type="button"
@@ -272,7 +272,7 @@ export function Documents() {
           {/* Contradiction Alert Banner */}
           <div className="contradiction-alert-banner">
             <div className="alert-icon-wrapper">
-              <span className="alert-bang">⚠️</span>
+              <span className="alert-bang">⚠</span>
             </div>
             <div className="alert-body">
               <h4>5 Contradictions Detected Against Existing Knowledge Base</h4>
@@ -299,7 +299,7 @@ export function Documents() {
           {/* Ground Truth Resolution Selector Card */}
           <div className="truth-resolution-card">
             <div className="resolution-header">
-              <div className="resolution-icon">⚖️</div>
+              <div className="resolution-icon">⊜</div>
               <div>
                 <h4 className="resolution-title">
                   Ground Truth Resolution: Which version should the system consider as truth?

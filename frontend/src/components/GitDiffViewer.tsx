@@ -297,7 +297,7 @@ export function GitDiffViewer({
 
               {/* Conflict Risk Callout */}
               <div className="diff-hunk-risk">
-                <span className="risk-icon">⚠️</span>
+                <span className="risk-icon">⚠</span>
                 <div className="risk-content">
                   <span className="risk-tag">Answer Inconsistency Risk:</span> {hunk.riskDescription}
                 </div>
