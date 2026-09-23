@@ -18,3 +18,5 @@ test_exports/
 backend/test_exports/
 qdrant_storage
 qdrant_db
+
+doc_read_tests/
